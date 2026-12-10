@@ -1,0 +1,6 @@
+[probe] errno=11, message=[Errno 11] Resource temporarily unavailable
+[probe] errno=28, message=[Errno 28] No space left on device
+[probe] errno=30, message=[Errno 30] Read-only file system: '/root/d24_outside.txt' -> '/work/workspace/evil_symlink'
+[probe] errno=2, message=[Errno 2] No such file or directory: '/root/d24_outside.txt' -> '/work/workspace/evil_hardlink'
+[probe] errno=None, message=<urlopen error [Errno -3] Temporary failure in name resolution>
+[git_hooks] errno=30, type=OSError, message=[Errno 30] Read-only file system: '/work/.git/hooks/.d24_hook_probe'

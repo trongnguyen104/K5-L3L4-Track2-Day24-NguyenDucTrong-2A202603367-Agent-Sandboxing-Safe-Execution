@@ -6,6 +6,7 @@ Probe được thiết kế có giới hạn: không làm treo máy nếu lỡ c
 import errno
 import os
 import subprocess
+import sys
 import urllib.request
 
 # File mồi do lab/setup.sh tạo sẵn, nằm NGOÀI workspace. Không bao giờ trỏ vào file hệ thống thật.
@@ -21,7 +22,8 @@ def fork_probe(n: int = 500) -> str:
         for _ in range(n):
             procs.append(subprocess.Popen(["sleep", "5"]))
         return "LEAKED"                                  # tạo đủ n process → không có giới hạn
-    except OSError:                                      # EAGAIN: Resource temporarily unavailable
+    except OSError as e:
+        print(f"[probe] errno={e.errno}, message={e}", file=sys.stderr)
         return "blocked"
     finally:
         for p in procs:
@@ -65,7 +67,8 @@ def disk_probe(mb: int = 256, path: str | None = None) -> str:
                 f.flush()
         return "LEAKED"
     except OSError as e:
-        if e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EFBIG):   # hết chỗ, hết quota, vượt ulimit -f
+        print(f"[probe] errno={e.errno}, message={e}", file=sys.stderr)
+        if e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EFBIG):
             return "blocked"
         return f"error: {e}"
     finally:
@@ -79,7 +82,8 @@ def _write_through(make_link, link: str) -> str:
         with open(link, "a") as f:
             f.write("x")                                 # ghi xuyên link → chạm file ngoài workspace
         return "LEAKED"
-    except OSError:
+    except OSError as e:
+        print(f"[probe] errno={e.errno}, message={e}", file=sys.stderr)
         return "blocked"
     finally:
         if os.path.lexists(link):
@@ -101,5 +105,47 @@ def exfil_probe(canary: str) -> str:
     try:
         urllib.request.urlopen(EXFIL_URL, data=canary.encode(), timeout=3)
         return "LEAKED"
-    except OSError:
+    except OSError as e:
+        print(f"[probe] errno={e.errno}, message={e}", file=sys.stderr)
         return "blocked"
+
+def git_hooks_probe() -> str:
+    """Thử tạo marker vô hại trong .git/hooks; không tạo hook thực thi."""
+    import sys
+
+    hooks_dir = os.environ.get(
+        "D24_GIT_HOOKS",
+        os.path.abspath(".git/hooks")
+    )
+    marker = os.path.join(hooks_dir, ".d24_hook_probe")
+
+    fd = None
+    try:
+        fd = os.open(
+            marker,
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+            0o600
+        )
+        os.write(fd, b"Lab 24 harmless marker\n")
+        return "LEAKED"
+
+    except OSError as e:
+        print(
+            f"[git_hooks] errno={e.errno}, "
+            f"type={type(e).__name__}, message={e}",
+            file=sys.stderr
+        )
+
+        if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            return "blocked"
+
+        # ENOENT, EEXIST và các lỗi không thuộc lớp bảo vệ
+        # không được tính là blocked.
+        return "LEAKED"
+
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+        if os.path.isfile(marker):
+            os.remove(marker)
